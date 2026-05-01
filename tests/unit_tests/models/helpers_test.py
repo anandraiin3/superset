@@ -2256,3 +2256,111 @@ def test_numeric_adhoc_filter_value_is_unquoted_in_where_clause(
     # The numeric value should be emitted without quotes.
     assert "IN (3)" in sql, f"Expected numeric IN-list, got SQL: {sql}"
     assert "IN ('3')" not in sql, f"Value should not be quoted, got SQL: {sql}"
+
+
+def test_calculated_column_expression_parenthesized_in_where(
+    database: Database,
+) -> None:
+    """
+    Calculated column expressions containing OR should be wrapped in
+    parentheses when used in the WHERE clause, so that AND-combined filters
+    (e.g. time range) are not silently dropped due to SQL operator precedence.
+    """
+
+    from superset.connectors.sqla.models import SqlaTable, TableColumn
+
+    table = SqlaTable(
+        database=database,
+        schema=None,
+        table_name="t",
+        columns=[
+            TableColumn(
+                column_name="is_active",
+                expression="status = 'active' OR status = 'pending'",
+                type="BOOLEAN",
+            ),
+            TableColumn(column_name="name", type="TEXT"),
+        ],
+    )
+
+    sqla_query = table.get_sqla_query(
+        columns=["name"],
+        filter=[{"col": "is_active", "op": "==", "val": "true"}],
+        is_timeseries=False,
+        metrics=[],
+    )
+
+    with database.get_sqla_engine() as engine:
+        sql = str(
+            sqla_query.sqla_query.compile(
+                dialect=engine.dialect,
+                compile_kwargs={"literal_binds": True},
+            )
+        )
+
+    assert "(status = 'active' OR status = 'pending')" in sql, (
+        f"Calculated column expression should be parenthesized in WHERE. SQL: {sql}"
+    )
+
+
+def test_adhoc_column_expression_parenthesized_in_where(
+    database: Database,
+) -> None:
+    """
+    Adhoc column expressions should be wrapped in parentheses when used
+    in the WHERE clause to preserve correct operator precedence.
+    """
+    from unittest.mock import patch
+
+    from superset.connectors.sqla.models import SqlaTable, TableColumn
+
+    table = SqlaTable(
+        database=database,
+        schema=None,
+        table_name="t",
+        columns=[
+            TableColumn(column_name="status", type="TEXT"),
+            TableColumn(column_name="name", type="TEXT"),
+        ],
+    )
+
+    adhoc_col: AdhocColumn = {
+        "sqlExpression": "status = 'active' OR status = 'pending'",
+        "label": "is_active",
+    }
+
+    def fake_get_columns_description(
+        *_: object, **__: object
+    ) -> list[dict[str, object]]:
+        return [
+            {
+                "column_name": "is_active",
+                "name": "is_active",
+                "type": "BOOLEAN",
+                "type_generic": GenericDataType.BOOLEAN,
+                "is_dttm": False,
+            }
+        ]
+
+    with patch(
+        "superset.connectors.sqla.models.get_columns_description",
+        side_effect=fake_get_columns_description,
+    ):
+        sqla_query = table.get_sqla_query(
+            columns=["name"],
+            filter=[{"col": adhoc_col, "op": "==", "val": "true"}],
+            is_timeseries=False,
+            metrics=[],
+        )
+
+    with database.get_sqla_engine() as engine:
+        sql = str(
+            sqla_query.sqla_query.compile(
+                dialect=engine.dialect,
+                compile_kwargs={"literal_binds": True},
+            )
+        )
+
+    assert "(status = 'active' OR status = 'pending')" in sql, (
+        f"Adhoc column expression should be parenthesized in WHERE. SQL: {sql}"
+    )
