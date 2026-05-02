@@ -456,6 +456,39 @@ describe('DashboardBuilder', () => {
 
     expect(queryByTestId('dashboard-filters-panel')).not.toBeInTheDocument();
   });
+
+  // Regression test for issue #35080 — UI overlap in dashboard edit mode.
+  // The dashboard chart holder uses `width: 100%` with `padding: 16px`. Once
+  // the global `box-sizing: border-box` reset was removed (Bootstrap → Ant
+  // Design v5 in PR #31590) the holder defaulted to `content-box`, so its
+  // padding pushed it 32px beyond its assigned width, causing the chart to
+  // bleed under the BuilderComponentPane on the right. The fix sets
+  // `box-sizing: border-box` explicitly on `.dashboard-component-chart-holder`.
+  test('chart holder applies box-sizing: border-box to keep padding within its width', () => {
+    setup({
+      dashboardState: { ...mockState.dashboardState, editMode: true },
+    });
+
+    const allRules = Array.from(document.styleSheets).flatMap(sheet => {
+      try {
+        return Array.from(sheet.cssRules ?? []);
+      } catch {
+        return [];
+      }
+    });
+
+    // Look for any CSS rule that targets `.dashboard-component-chart-holder`
+    // and declares `box-sizing: border-box`. Multiple rules in the dashboard
+    // stylesheets reference the chart holder, so we check all of them.
+    const matchingRule = allRules.find(rule => {
+      const text = rule.cssText;
+      return (
+        text.includes('.dashboard-component-chart-holder') &&
+        /box-sizing:\s*border-box/.test(text)
+      );
+    });
+    expect(matchingRule).toBeDefined();
+  });
 });
 
 test('should render ParentSize wrapper with height 100% for tabs', async () => {

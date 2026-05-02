@@ -313,6 +313,10 @@ const StyledDashboardContent = styled.div<{
       height: 100%;
       background-color: ${theme.colorBgContainer};
       position: relative;
+      /* Ensure the holder's padding is included within its width so it does not
+         overflow its parent (e.g. behind the BuilderComponentPane in edit mode).
+         Prior global resets (Bootstrap) provided this implicitly. */
+      box-sizing: border-box;
       padding: ${theme.sizeUnit * 4}px;
       overflow-y: visible;
 
