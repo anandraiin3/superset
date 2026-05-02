@@ -18,6 +18,9 @@
  */
 import { render, screen } from 'spec/helpers/testing-library';
 import '@testing-library/jest-dom';
+// Pull in the global type augmentation that adds `toHaveStyleRule` to
+// jest matchers. The matcher is registered globally in spec/helpers/setup.ts.
+import type {} from '@emotion/jest';
 import { PLACEHOLDER_DATASOURCE } from 'src/dashboard/constants';
 import { ResourceStatus } from 'src/hooks/apiResources/apiResources';
 import Chart from './Chart';
@@ -85,4 +88,34 @@ test('shows loading spinner for client-side errors without errors array when dat
 
   expect(screen.getByRole('status')).toBeInTheDocument();
   expect(screen.queryByText(/Some client-side error/)).not.toBeInTheDocument();
+});
+
+test('clips chart content to its container so visualizations cannot overflow into adjacent dashboard cells', () => {
+  // Regression test for issue #9 — UI overlap and inconsistent chart display
+  // in dashboard layout. The slice_container holds a chart visualization at
+  // a fixed height; without overflow clipping, content taller than that
+  // height (e.g. tables with many rows) leaks past the chart's bounds and
+  // visually overlaps neighbouring dashboard cells, especially because the
+  // parent .dashboard-component-chart-holder uses overflow-y: visible to
+  // allow tooltips to escape.
+  render(
+    <Chart
+      {...baseProps}
+      chartStatus="rendered"
+      queriesResponse={[{ data: [] }]}
+    />,
+  );
+
+  const chartContainer = screen.getByTestId('chart-container');
+  const sliceContainer = chartContainer.querySelector('.slice_container');
+  expect(sliceContainer).not.toBeNull();
+  // Emotion injects the .slice_container CSS as a nested selector under the
+  // parent styled component's generated class. We assert the parent component
+  // emits the expected CSS rules for the nested selector.
+  expect(chartContainer).toHaveStyleRule('overflow', 'hidden', {
+    target: ' .slice_container',
+  });
+  expect(chartContainer).toHaveStyleRule('height', `${baseProps.height}px`, {
+    target: ' .slice_container',
+  });
 });
