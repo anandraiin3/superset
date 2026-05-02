@@ -113,7 +113,11 @@ RUN useradd --user-group -d ${SUPERSET_HOME} -m --no-log-init --shell /bin/bash 
 # Some bash scripts needed throughout the layers
 COPY --chmod=755 docker/*.sh /app/docker/
 
-RUN pip install --no-cache-dir --upgrade uv
+# Install uv from the official Astral image rather than `pip install uv`. Pulling
+# the prebuilt binary avoids the "No matching distribution found for uv" failure
+# that occurs when pip cannot reach PyPI (or cannot resolve a wheel for the
+# build platform) inside the Docker build container.
+COPY --from=ghcr.io/astral-sh/uv:0.11.8 /uv /uvx /usr/local/bin/
 
 # Using uv as it's faster/simpler than pip
 RUN uv venv /app/.venv
