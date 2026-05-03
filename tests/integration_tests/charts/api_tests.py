@@ -41,6 +41,7 @@ from superset.utils import json
 from superset.utils.core import get_example_default_schema
 from tests.integration_tests.base_api_tests import ApiOwnersTestCaseMixin
 from tests.integration_tests.base_tests import SupersetTestCase
+from tests.integration_tests.conftest import with_feature_flags
 from tests.integration_tests.constants import (
     ADMIN_USERNAME,
     ALPHA_USERNAME,
@@ -1077,6 +1078,183 @@ class TestChartApi(ApiOwnersTestCaseMixin, InsertChartMixin, SupersetTestCase):
         uri = f"api/v1/chart/{chart_id}"
         rv = self.get_assert_metric(uri, "get")
         assert rv.status_code == 404
+
+    def test_get_chart_info_admin_user(self):
+        """
+        Chart API: get_chart_info returns metadata for admin users without
+        requiring a dashboard parameter.
+        """
+        admin = self.get_user("admin")
+        chart = self.insert_chart(
+            "test_chart_info",
+            [admin.id],
+            1,
+            description="A useful chart",
+            viz_type="bar",
+        )
+        self.login(ADMIN_USERNAME)
+
+        uri = f"api/v1/chart/{chart.id}/info/"
+        rv = self.get_assert_metric(uri, "get_chart_info")
+        assert rv.status_code == 200
+        data = json.loads(rv.data.decode("utf-8"))
+        result = data["result"]
+        assert result["id"] == chart.id
+        assert result["slice_name"] == "test_chart_info"
+        assert result["viz_type"] == "bar"
+        assert result["description"] == "A useful chart"
+        assert "datasource_id" in result
+        assert "datasource_type" in result
+
+        db.session.delete(chart)
+        db.session.commit()
+
+    def test_get_chart_info_chart_not_found(self):
+        """
+        Chart API: get_chart_info returns 404 for a non-existent chart.
+        """
+        self.login(ADMIN_USERNAME)
+        uri = "api/v1/chart/9999999/info/"
+        rv = self.client.get(uri)
+        assert rv.status_code == 404
+
+    def test_get_chart_info_no_perm(self):
+        """
+        Chart API: get_chart_info returns 403 for users without the
+        ``can_get_chart_info`` permission.
+        """
+        admin = self.get_user("admin")
+        chart = self.insert_chart("foo_info", [admin.id], 1)
+
+        with self.temporary_user(
+            clone_user=security_manager.find_user(username=ALPHA_USERNAME),
+            pvms_to_remove=[("can_get_chart_info", "Chart")],
+            login=True,
+        ):
+            uri = f"api/v1/chart/{chart.id}/info/"
+            rv = self.client.get(uri)
+            assert rv.status_code == 403
+
+        db.session.delete(chart)
+        db.session.commit()
+
+    @patch("superset.security.manager.SupersetSecurityManager.has_guest_access")
+    @patch("superset.security.manager.SupersetSecurityManager.is_guest_user")
+    @with_feature_flags(EMBEDDED_SUPERSET=True)
+    def test_get_chart_info_embedded_user_with_dashboard_id(
+        self, mock_is_guest_user, mock_has_guest_access
+    ):
+        """
+        Chart API: get_chart_info returns minimal metadata for embedded
+        guest users that have access to the parent dashboard.
+        """
+        admin = self.get_user("admin")
+        chart = self.insert_chart(
+            "embedded_chart",
+            [admin.id],
+            1,
+            viz_type="line",
+            description="Embedded chart description",
+        )
+        dash = self.insert_dashboard(
+            "Embedded Test Dashboard",
+            "embedded-test-dashboard-chart-info",
+            [],
+            slices=[chart],
+        )
+
+        with self.temporary_user(
+            clone_user=security_manager.find_user(username=GAMMA_USERNAME),
+            login=True,
+        ):
+            mock_is_guest_user.return_value = True
+            mock_has_guest_access.return_value = True
+
+            uri = f"api/v1/chart/{chart.id}/info/?q=(dashboard_id:{dash.id})"
+            rv = self.client.get(uri)
+            assert rv.status_code == 200
+
+            data = json.loads(rv.data.decode("utf-8"))
+            result = data["result"]
+            assert result == {
+                "id": chart.id,
+                "slice_name": "embedded_chart",
+                "viz_type": "line",
+            }
+
+        db.session.delete(dash)
+        db.session.delete(chart)
+        db.session.commit()
+
+    @patch("superset.security.manager.SupersetSecurityManager.has_guest_access")
+    @patch("superset.security.manager.SupersetSecurityManager.is_guest_user")
+    @with_feature_flags(EMBEDDED_SUPERSET=True)
+    def test_get_chart_info_embedded_user_without_dashboard_parameter(
+        self, mock_is_guest_user, mock_has_guest_access
+    ):
+        """
+        Chart API: get_chart_info returns 403 for embedded guest users that
+        do not provide a dashboard ID query parameter.
+        """
+        admin = self.get_user("admin")
+        chart = self.insert_chart("embedded_chart_no_dash", [admin.id], 1)
+        dash = self.insert_dashboard(
+            "Embedded Test Dashboard No Dash",
+            "embedded-test-dashboard-no-dash",
+            [],
+            slices=[chart],
+        )
+
+        with self.temporary_user(
+            clone_user=security_manager.find_user(username=GAMMA_USERNAME),
+            login=True,
+        ):
+            mock_is_guest_user.return_value = True
+            mock_has_guest_access.return_value = True
+
+            uri = f"api/v1/chart/{chart.id}/info/"
+            rv = self.client.get(uri)
+            assert rv.status_code == 403
+
+        db.session.delete(dash)
+        db.session.delete(chart)
+        db.session.commit()
+
+    @patch("superset.security.manager.SupersetSecurityManager.has_guest_access")
+    @patch("superset.security.manager.SupersetSecurityManager.is_guest_user")
+    @with_feature_flags(EMBEDDED_SUPERSET=True)
+    def test_get_chart_info_embedded_user_chart_not_in_dashboard(
+        self, mock_is_guest_user, mock_has_guest_access
+    ):
+        """
+        Chart API: get_chart_info returns 403 when the embedded user has
+        access to the dashboard but the chart is not part of it.
+        """
+        admin = self.get_user("admin")
+        chart = self.insert_chart("orphan_chart", [admin.id], 1)
+        dashboard_chart = self.insert_chart("dashboard_chart", [admin.id], 1)
+        dash = self.insert_dashboard(
+            "Embedded Test Dashboard Without Chart",
+            "embedded-test-dashboard-without-chart",
+            [],
+            slices=[dashboard_chart],
+        )
+
+        with self.temporary_user(
+            clone_user=security_manager.find_user(username=GAMMA_USERNAME),
+            login=True,
+        ):
+            mock_is_guest_user.return_value = True
+            mock_has_guest_access.return_value = True
+
+            uri = f"api/v1/chart/{chart.id}/info/?q=(dashboard_id:{dash.id})"
+            rv = self.client.get(uri)
+            assert rv.status_code == 403
+
+        db.session.delete(dash)
+        db.session.delete(chart)
+        db.session.delete(dashboard_chart)
+        db.session.commit()
 
     @parameterized.expand(
         [

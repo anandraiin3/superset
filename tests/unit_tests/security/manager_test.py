@@ -1547,3 +1547,143 @@ def test_validate_child_in_parent_multilayer_null_params(
     assert not sm._validate_child_in_parent_multilayer(
         child_slice_id=1, parent_slice=parent_slice
     )
+
+
+def test_can_access_chart_via_dashboard_access_guest_user(
+    app_context: None, mocker: MockerFixture
+) -> None:
+    """
+    Embedded guest users should be granted access when the chart is in the
+    dashboard they have a guest token for.
+    """
+    sm = SupersetSecurityManager(appbuilder)
+
+    chart = mocker.MagicMock(spec=Slice)
+    chart.id = 1
+    other_chart = mocker.MagicMock(spec=Slice)
+    other_chart.id = 1  # same id, in dashboard.slices
+
+    dashboard = mocker.MagicMock()
+    dashboard.roles = []
+    dashboard.published = True
+    dashboard.slices = [other_chart]
+
+    mocker.patch(
+        "superset.is_feature_enabled",
+        side_effect=lambda flag: flag == "EMBEDDED_SUPERSET",
+    )
+    mocker.patch.object(sm, "is_guest_user", return_value=True)
+    mocker.patch.object(sm, "has_guest_access", return_value=True)
+
+    assert sm.can_access_chart_via_dashboard_access(chart, dashboard) is True
+
+
+def test_can_access_chart_via_dashboard_access_chart_not_in_dashboard(
+    app_context: None, mocker: MockerFixture
+) -> None:
+    """
+    Access should be denied when the chart is not part of the dashboard.
+    """
+    sm = SupersetSecurityManager(appbuilder)
+
+    chart = mocker.MagicMock(spec=Slice)
+    chart.id = 1
+    dashboard_chart = mocker.MagicMock(spec=Slice)
+    dashboard_chart.id = 2
+
+    dashboard = mocker.MagicMock()
+    dashboard.roles = []
+    dashboard.published = True
+    dashboard.slices = [dashboard_chart]
+
+    mocker.patch(
+        "superset.is_feature_enabled",
+        side_effect=lambda flag: flag == "EMBEDDED_SUPERSET",
+    )
+    mocker.patch.object(sm, "is_guest_user", return_value=True)
+    mocker.patch.object(sm, "has_guest_access", return_value=True)
+
+    assert sm.can_access_chart_via_dashboard_access(chart, dashboard) is False
+
+
+def test_can_access_chart_via_dashboard_access_no_guest_access(
+    app_context: None, mocker: MockerFixture
+) -> None:
+    """
+    Access should be denied for guest users without guest access to the
+    dashboard.
+    """
+    sm = SupersetSecurityManager(appbuilder)
+
+    chart = mocker.MagicMock(spec=Slice)
+    chart.id = 1
+    dashboard = mocker.MagicMock()
+    dashboard.roles = []
+    dashboard.published = True
+    dashboard.slices = [chart]
+
+    mocker.patch(
+        "superset.is_feature_enabled",
+        side_effect=lambda flag: flag == "EMBEDDED_SUPERSET",
+    )
+    mocker.patch.object(sm, "is_guest_user", return_value=True)
+    mocker.patch.object(sm, "has_guest_access", return_value=False)
+
+    assert sm.can_access_chart_via_dashboard_access(chart, dashboard) is False
+
+
+def test_can_access_chart_via_dashboard_access_dashboard_rbac(
+    app_context: None, mocker: MockerFixture
+) -> None:
+    """
+    DASHBOARD_RBAC users should be granted access to charts when the
+    dashboard's roles overlap with the user's roles.
+    """
+    sm = SupersetSecurityManager(appbuilder)
+
+    chart = mocker.MagicMock(spec=Slice)
+    chart.id = 1
+
+    role = mocker.MagicMock()
+    role.id = 42
+    dashboard = mocker.MagicMock()
+    dashboard.roles = [role]
+    dashboard.published = True
+    dashboard.slices = [chart]
+
+    mocker.patch(
+        "superset.is_feature_enabled",
+        side_effect=lambda flag: flag == "DASHBOARD_RBAC",
+    )
+    mocker.patch.object(sm, "is_guest_user", return_value=False)
+    mocker.patch.object(sm, "get_user_roles", return_value=[role])
+
+    assert sm.can_access_chart_via_dashboard_access(chart, dashboard) is True
+
+
+def test_can_access_chart_via_dashboard_access_dashboard_rbac_unpublished(
+    app_context: None, mocker: MockerFixture
+) -> None:
+    """
+    DASHBOARD_RBAC access should be denied when the dashboard is unpublished.
+    """
+    sm = SupersetSecurityManager(appbuilder)
+
+    chart = mocker.MagicMock(spec=Slice)
+    chart.id = 1
+
+    role = mocker.MagicMock()
+    role.id = 42
+    dashboard = mocker.MagicMock()
+    dashboard.roles = [role]
+    dashboard.published = False
+    dashboard.slices = [chart]
+
+    mocker.patch(
+        "superset.is_feature_enabled",
+        side_effect=lambda flag: flag == "DASHBOARD_RBAC",
+    )
+    mocker.patch.object(sm, "is_guest_user", return_value=False)
+    mocker.patch.object(sm, "get_user_roles", return_value=[role])
+
+    assert sm.can_access_chart_via_dashboard_access(chart, dashboard) is False

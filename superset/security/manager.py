@@ -439,6 +439,7 @@ class SupersetSecurityManager(  # pylint: disable=too-many-public-methods
         "can_external_metadata_by_name",
         "can_read",
         "can_get_drill_info",
+        "can_get_chart_info",
     }
 
     ALPHA_ONLY_PERMISSIONS = {
@@ -802,6 +803,37 @@ class SupersetSecurityManager(  # pylint: disable=too-many-public-methods
                 & {role.id for role in self.get_user_roles()}
             )
         ) and dataset.id in {dataset.id for dataset in dashboard.datasources}:
+            return True
+
+        return False
+
+    def can_access_chart_via_dashboard_access(
+        self, chart: "Slice", dashboard: "Dashboard"
+    ) -> bool:
+        """
+        Return True if an embedded user or DASHBOARD_RBAC user can access a chart
+        via the dashboard the chart belongs to.
+
+        This mirrors :meth:`can_drill_dataset_via_dashboard_access` and is used to
+        expose minimal chart metadata to embedded/guest users that have access to
+        the parent dashboard but no direct chart/dataset RBAC permissions.
+        """
+        from superset import is_feature_enabled
+
+        if (
+            (
+                is_feature_enabled("EMBEDDED_SUPERSET")
+                and self.is_guest_user()
+                and self.has_guest_access(dashboard)
+            )
+            or (
+                is_feature_enabled("DASHBOARD_RBAC")
+                and dashboard.roles
+                and dashboard.published
+                and {role.id for role in dashboard.roles}
+                & {role.id for role in self.get_user_roles()}
+            )
+        ) and chart.id in {slc.id for slc in dashboard.slices}:
             return True
 
         return False
