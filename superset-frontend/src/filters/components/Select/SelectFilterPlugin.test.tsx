@@ -148,7 +148,6 @@ describe('SelectFilterPlugin', () => {
               filterState: {
                 value: ['boy'],
                 label: 'boy',
-                excludeFilterValues: true,
               },
             },
           },
@@ -175,7 +174,6 @@ describe('SelectFilterPlugin', () => {
       filterState: {
         label: 'boy',
         value: ['boy'],
-        excludeFilterValues: true,
       },
     });
 
@@ -198,7 +196,6 @@ describe('SelectFilterPlugin', () => {
       filterState: {
         label: 'boy, girl',
         value: ['boy', 'girl'],
-        excludeFilterValues: true,
       },
     });
   });
@@ -224,7 +221,6 @@ describe('SelectFilterPlugin', () => {
       filterState: {
         label: undefined,
         value: null,
-        excludeFilterValues: true,
       },
     });
   });
@@ -242,7 +238,6 @@ describe('SelectFilterPlugin', () => {
       filterState: {
         label: undefined,
         value: null,
-        excludeFilterValues: true,
       },
     });
   });
@@ -250,8 +245,12 @@ describe('SelectFilterPlugin', () => {
   test('Select single values with inverse', async () => {
     getWrapper({ multiSelect: false, inverseSelection: true });
 
-    // Get the main filter select (second combobox)
-    const filterSelect = screen.getAllByRole('combobox')[1];
+    // Only one combobox is rendered when inverseSelection is true:
+    // the inline 'is/is not' toggle was removed (issue #37265)
+    const comboboxes = screen.getAllByRole('combobox');
+    expect(comboboxes).toHaveLength(1);
+
+    const filterSelect = comboboxes[0];
     userEvent.click(filterSelect);
 
     expect(await screen.findByTitle('girl')).toBeInTheDocument();
@@ -269,7 +268,6 @@ describe('SelectFilterPlugin', () => {
       filterState: {
         label: 'girl (excluded)',
         value: ['girl'],
-        excludeFilterValues: true,
       },
     });
   });
@@ -293,7 +291,6 @@ describe('SelectFilterPlugin', () => {
       filterState: {
         label: `boy, ${NULL_STRING}`,
         value: ['boy', null],
-        excludeFilterValues: true,
       },
     });
   });
@@ -360,7 +357,6 @@ describe('SelectFilterPlugin', () => {
               filterState: {
                 value: [],
                 label: '',
-                excludeFilterValues: true,
               },
             },
           },
@@ -376,34 +372,39 @@ describe('SelectFilterPlugin', () => {
     ).toBeInTheDocument();
   });
 
-  test('Is/Is Not select is visible when inverseSelection is true', () => {
+  test('does not render an inline is/is not toggle when inverseSelection is true', () => {
+    // Regression test for issue #37265: the dashboard filter must keep a
+    // single value selector instead of adding a second is/is not dropdown.
     getWrapper({ inverseSelection: true });
-    expect(screen.getByText('is not')).toBeInTheDocument();
+    expect(screen.queryByText('is not')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
   });
 
-  test('Is/Is Not select is not visible when inverseSelection is false', () => {
+  test('does not render an inline is/is not toggle when inverseSelection is false', () => {
     getWrapper({ inverseSelection: false });
     expect(screen.queryByText('is not')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
   });
 
-  test('Is/Is Not select toggles correctly', async () => {
-    getWrapper({ inverseSelection: true });
-
-    const isNotSelect = screen.getByText('is not');
-    expect(isNotSelect).toBeInTheDocument();
-
-    // Click to open dropdown
-    userEvent.click(isNotSelect);
-
-    // Click "is" option
-    userEvent.click(screen.getByText('is'));
-
-    // Should update excludeFilterValues to false
-    expect(setDataMask).toHaveBeenCalledWith(
+  test('always excludes selected values when inverseSelection is true', async () => {
+    // Regression test for issue #37265: with the inline toggle removed,
+    // inverseSelection always excludes selected values (previous behavior).
+    getWrapper({ multiSelect: false, inverseSelection: true });
+    const filterSelect = screen.getAllByRole('combobox')[0];
+    userEvent.click(filterSelect);
+    expect(await screen.findByTitle('girl')).toBeInTheDocument();
+    userEvent.click(screen.getByTitle('girl'));
+    expect(setDataMask).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        filterState: expect.objectContaining({
-          excludeFilterValues: false,
-        }),
+        extraFormData: {
+          filters: [
+            {
+              col: 'gender',
+              op: 'NOT IN',
+              val: ['girl'],
+            },
+          ],
+        },
       }),
     );
   });
@@ -447,7 +448,6 @@ describe('SelectFilterPlugin', () => {
       filterState: {
         value: [],
         label: '',
-        excludeFilterValues: true,
       },
     };
 
@@ -475,7 +475,6 @@ describe('SelectFilterPlugin', () => {
               filterState: {
                 value: [],
                 label: '',
-                excludeFilterValues: true,
               },
             },
           },
@@ -521,7 +520,6 @@ describe('SelectFilterPlugin', () => {
       filterState: {
         value: [],
         label: '',
-        excludeFilterValues: true,
       },
     };
 
@@ -549,7 +547,6 @@ describe('SelectFilterPlugin', () => {
               filterState: {
                 value: [],
                 label: '',
-                excludeFilterValues: true,
               },
             },
           },
@@ -595,7 +592,6 @@ describe('SelectFilterPlugin', () => {
       filterState: {
         value: [],
         label: '',
-        excludeFilterValues: true,
       },
     };
 
@@ -623,7 +619,6 @@ describe('SelectFilterPlugin', () => {
               filterState: {
                 value: [],
                 label: '',
-                excludeFilterValues: true,
               },
             },
           },
@@ -669,7 +664,6 @@ describe('SelectFilterPlugin', () => {
       filterState: {
         value: [],
         label: '',
-        excludeFilterValues: true,
       },
     };
 
@@ -697,7 +691,6 @@ describe('SelectFilterPlugin', () => {
               filterState: {
                 value: [],
                 label: '',
-                excludeFilterValues: true,
               },
             },
           },
@@ -1090,7 +1083,6 @@ test('Clear boolean FALSE value', async () => {
       filterState: {
         label: undefined,
         value: null,
-        excludeFilterValues: true,
       },
     });
   });
@@ -1161,7 +1153,6 @@ test('Clear boolean TRUE value', async () => {
       filterState: {
         label: undefined,
         value: null,
-        excludeFilterValues: true,
       },
     });
   });
@@ -1649,7 +1640,6 @@ test('renders standard Select dropdown when operatorType is Exact', () => {
           filterState: {
             value: ['boy'],
             label: 'boy',
-            excludeFilterValues: true,
           },
         },
       },

@@ -29,15 +29,13 @@ import {
   finestTemporalGrainFormatter,
 } from '@superset-ui/core';
 import { tn } from '@apache-superset/core/translation';
-import { styled } from '@apache-superset/core/theme';
 import { GenericDataType } from '@apache-superset/core/common';
-import { debounce, isUndefined } from 'lodash';
+import { debounce } from 'lodash';
 import { useImmerReducer } from 'use-immer';
 import {
   FormItem,
   LabeledValue,
   Select,
-  Space,
   Constants,
   Input,
 } from '@superset-ui/core/components';
@@ -62,7 +60,6 @@ type DataMaskAction =
       filterState: {
         value: SelectValue;
         label?: string;
-        excludeFilterValues?: boolean;
       };
     };
 
@@ -92,26 +89,6 @@ function reducer(draft: DataMask, action: DataMaskAction) {
       return draft;
   }
 }
-
-const StyledSpace = styled(Space)<{
-  inverseSelection: boolean;
-  appSection: AppSection;
-}>`
-  display: flex;
-  align-items: center;
-  width: 100%;
-
-  .exclude-select {
-    width: 80px;
-    flex-shrink: 0;
-  }
-
-  &.ant-space {
-    .ant-space-item {
-      width: ${({ inverseSelection }) => (!inverseSelection ? '100%' : 'auto')};
-    }
-  }
-`;
 
 // Keep track of orientation changes outside component with filter ID
 const orientationMap = new Map<string, FilterBarOrientation>();
@@ -173,12 +150,6 @@ export default function PluginFilterSelect(props: PluginFilterSelectProps) {
       }),
     [data, col],
   );
-  const [excludeFilterValues, setExcludeFilterValues] = useState(
-    isUndefined(filterState?.excludeFilterValues)
-      ? true
-      : filterState?.excludeFilterValues,
-  );
-
   const [likeInputValue, setLikeInputValue] = useState<string>(
     filterState.value?.[0] != null ? String(filterState.value[0]) : '',
   );
@@ -188,8 +159,6 @@ export default function PluginFilterSelect(props: PluginFilterSelectProps) {
       filterState.value?.[0] != null ? String(filterState.value[0]) : '';
     setLikeInputValue(externalValue);
   }, [filterState.value]);
-
-  const prevExcludeFilterValues = useRef(excludeFilterValues);
 
   const hasOnlyOrientationChanged = useRef(false);
 
@@ -225,7 +194,7 @@ export default function PluginFilterSelect(props: PluginFilterSelectProps) {
           col,
           values,
           emptyFilter,
-          excludeFilterValues && inverseSelection,
+          inverseSelection,
           operatorType,
         ),
         filterState: {
@@ -239,7 +208,6 @@ export default function PluginFilterSelect(props: PluginFilterSelectProps) {
             appSection === AppSection.FilterConfigModal && defaultToFirstItem
               ? undefined
               : values,
-          excludeFilterValues,
         },
       });
     },
@@ -252,7 +220,6 @@ export default function PluginFilterSelect(props: PluginFilterSelectProps) {
       dispatchDataMask,
       enableEmptyFilter,
       inverseSelection,
-      excludeFilterValues,
       operatorType,
       JSON.stringify(filterState),
       labelFormatter,
@@ -478,34 +445,6 @@ export default function PluginFilterSelect(props: PluginFilterSelectProps) {
     }
   }, [clearAllTrigger, onClearAllComplete, updateDataMask]);
 
-  useEffect(() => {
-    if (prevExcludeFilterValues.current !== excludeFilterValues) {
-      dispatchDataMask({
-        type: 'filterState',
-        extraFormData: getSelectExtraFormData(
-          col,
-          filterState.value,
-          !filterState.value?.length,
-          excludeFilterValues && inverseSelection,
-          operatorType,
-        ),
-        filterState: {
-          ...(filterState as {
-            value: SelectValue;
-            label?: string;
-            excludeFilterValues?: boolean;
-          }),
-          excludeFilterValues,
-        },
-      });
-      prevExcludeFilterValues.current = excludeFilterValues;
-    }
-  }, [excludeFilterValues]);
-
-  const handleExclusionToggle = (value: string) => {
-    setExcludeFilterValues(value === 'true');
-  };
-
   const updateDataMaskRef = useRef(updateDataMask);
   useEffect(() => {
     updateDataMaskRef.current = updateDataMask;
@@ -558,71 +497,55 @@ export default function PluginFilterSelect(props: PluginFilterSelectProps) {
         validateStatus={filterState.validateStatus}
         extra={formItemExtra}
       >
-        <StyledSpace
-          appSection={appSection}
-          inverseSelection={inverseSelection}
-        >
-          {appSection !== AppSection.FilterConfigModal && inverseSelection && (
-            <Select
-              className="exclude-select"
-              value={`${excludeFilterValues}`}
-              options={[
-                { value: 'true', label: t('is not') },
-                { value: 'false', label: t('is') },
-              ]}
-              onChange={handleExclusionToggle}
-            />
-          )}
-          {isLikeOperator ? (
-            <Input
-              allowClear
-              placeholder={likeInputPlaceholder}
-              value={likeInputValue}
-              onChange={handleLikeInputChange}
-              onFocus={setFocusedFilter}
-              onBlur={unsetFocusedFilter}
-              onMouseEnter={setHoveredFilter}
-              onMouseLeave={unsetHoveredFilter}
-              disabled={isDisabled}
-              ref={inputRef}
-            />
-          ) : (
-            <Select
-              name={formData.nativeFilterId}
-              allowClear
-              autoClearSearchValue
-              allowNewOptions={!searchAllOptions && creatable !== false}
-              allowSelectAll={!searchAllOptions}
-              value={multiSelect ? filterState.value || [] : filterState.value}
-              disabled={isDisabled}
-              getPopupContainer={
-                showOverflow
-                  ? () => (parentRef?.current as HTMLElement) || document.body
-                  : (trigger: HTMLElement) =>
-                      (trigger?.parentNode as HTMLElement) || document.body
-              }
-              showSearch={showSearch}
-              mode={multiSelect ? 'multiple' : 'single'}
-              placeholder={placeholderText}
-              onClear={() => onSearch('')}
-              onSearch={onSearch}
-              onBlur={handleBlur}
-              onFocus={setFocusedFilter}
-              onMouseEnter={setHoveredFilter}
-              onMouseLeave={unsetHoveredFilter}
-              // @ts-expect-error
-              onChange={handleChange}
-              ref={inputRef}
-              loading={isRefreshing}
-              oneLine={filterBarOrientation === FilterBarOrientation.Horizontal}
-              invertSelection={inverseSelection && excludeFilterValues}
-              options={options}
-              sortComparator={sortComparator}
-              onOpenChange={setFilterActive}
-              className="select-container"
-            />
-          )}
-        </StyledSpace>
+        {isLikeOperator ? (
+          <Input
+            allowClear
+            placeholder={likeInputPlaceholder}
+            value={likeInputValue}
+            onChange={handleLikeInputChange}
+            onFocus={setFocusedFilter}
+            onBlur={unsetFocusedFilter}
+            onMouseEnter={setHoveredFilter}
+            onMouseLeave={unsetHoveredFilter}
+            disabled={isDisabled}
+            ref={inputRef}
+          />
+        ) : (
+          <Select
+            name={formData.nativeFilterId}
+            allowClear
+            autoClearSearchValue
+            allowNewOptions={!searchAllOptions && creatable !== false}
+            allowSelectAll={!searchAllOptions}
+            value={multiSelect ? filterState.value || [] : filterState.value}
+            disabled={isDisabled}
+            getPopupContainer={
+              showOverflow
+                ? () => (parentRef?.current as HTMLElement) || document.body
+                : (trigger: HTMLElement) =>
+                    (trigger?.parentNode as HTMLElement) || document.body
+            }
+            showSearch={showSearch}
+            mode={multiSelect ? 'multiple' : 'single'}
+            placeholder={placeholderText}
+            onClear={() => onSearch('')}
+            onSearch={onSearch}
+            onBlur={handleBlur}
+            onFocus={setFocusedFilter}
+            onMouseEnter={setHoveredFilter}
+            onMouseLeave={unsetHoveredFilter}
+            // @ts-expect-error
+            onChange={handleChange}
+            ref={inputRef}
+            loading={isRefreshing}
+            oneLine={filterBarOrientation === FilterBarOrientation.Horizontal}
+            invertSelection={inverseSelection}
+            options={options}
+            sortComparator={sortComparator}
+            onOpenChange={setFilterActive}
+            className="select-container"
+          />
+        )}
       </FormItem>
     </FilterPluginStyle>
   );

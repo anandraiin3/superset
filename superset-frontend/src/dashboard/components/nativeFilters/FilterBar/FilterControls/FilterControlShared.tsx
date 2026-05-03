@@ -120,9 +120,7 @@ export const HorizontalOverflowFilterControlContainer = styled(
   }
 `;
 
-export const VerticalFormItem = styled(StyledFormItem)<{
-  inverseSelection?: boolean;
-}>`
+export const VerticalFormItem = styled(StyledFormItem)`
   .ant-form-item-label {
     overflow: visible;
     label.ant-form-item-required:not(.ant-form-item-required-mark-optional) {
@@ -132,30 +130,12 @@ export const VerticalFormItem = styled(StyledFormItem)<{
     }
   }
 
-  .select-container {
-    ${({ inverseSelection }) =>
-      inverseSelection &&
-      `
-      width: 140px;
-    `}
-  }
-
-  .select-bulk-actions {
-    ${({ inverseSelection }) =>
-      inverseSelection &&
-      `
-      flex-direction: column;
-    `}
-  }
-
   .ant-col {
     min-height: auto;
   }
 `;
 
-export const HorizontalFormItem = styled(StyledFormItem)<{
-  inverseSelection?: boolean;
-}>`
+export const HorizontalFormItem = styled(StyledFormItem)`
   && {
     margin-bottom: 0;
     align-items: center;
@@ -179,15 +159,7 @@ export const HorizontalFormItem = styled(StyledFormItem)<{
   }
 
   .ant-form-item-control {
-    min-width: ${({ inverseSelection }) => (inverseSelection ? 252 : 164)}px;
-  }
-
-  .select-container {
-    ${({ inverseSelection }) =>
-      inverseSelection &&
-      `
-      width: 164px;
-    `}
+    min-width: 164px;
   }
 
   .select-bulk-actions {
@@ -261,38 +233,28 @@ export const DeckglLayerVisibilityTooltip = () => (
 export const useFilterControlDisplay = (
   orientation: FilterBarOrientation,
   overflow: boolean,
-  inverseSelection?: boolean,
 ) =>
   useMemo(() => {
     if (orientation === FilterBarOrientation.Horizontal) {
       if (overflow) {
         return {
           FilterControlContainer: HorizontalOverflowFilterControlContainer,
-          FormItem: (props: any) => (
-            <HorizontalOverflowFormItem
-              {...props}
-              inverseSelection={inverseSelection}
-            />
-          ),
+          FormItem: HorizontalOverflowFormItem,
           FilterControlTitleBox: HorizontalOverflowFilterControlTitleBox,
           FilterControlTitle: HorizontalOverflowFilterControlTitle,
         };
       }
       return {
         FilterControlContainer: HorizontalFilterControlContainer,
-        FormItem: (props: any) => (
-          <HorizontalFormItem {...props} inverseSelection={inverseSelection} />
-        ),
+        FormItem: HorizontalFormItem,
         FilterControlTitleBox: HorizontalFilterControlTitleBox,
         FilterControlTitle: HorizontalFilterControlTitle,
       };
     }
     return {
       FilterControlContainer: VerticalFilterControlContainer,
-      FormItem: (props: any) => (
-        <VerticalFormItem {...props} inverseSelection={inverseSelection} />
-      ),
+      FormItem: VerticalFormItem,
       FilterControlTitleBox: VerticalFilterControlTitleBox,
       FilterControlTitle: VerticalFilterControlTitle,
     };
-  }, [orientation, overflow, inverseSelection]);
+  }, [orientation, overflow]);
