@@ -40,6 +40,51 @@ class CeleryConfig(object):
 CELERY_CONFIG = CeleryConfig
 ```
 
+### Using a Redis Cluster as the Celery result backend
+
+Celery's bundled `redis://` result backend opens a single
+[`redis.Redis`](https://redis.readthedocs.io/) connection, which means slot-routed
+commands (`MGET`, multi-key pipelines, etc.) raise `MOVED`/`CROSSSLOT` errors when
+the URL points at a Redis Cluster endpoint. This causes SQL Lab async queries to
+fail with `Failed to start remote query on a worker` and prevents scheduled
+reports from running.
+
+Superset ships a Redis Cluster-aware backend that swaps in
+`redis.cluster.RedisCluster`. To use it, set the result backend URL to the
+`rediscluster://` scheme (or `redisclusters://` for TLS):
+
+```python
+class CeleryConfig:
+    broker_url = "redis://broker-host:6379/0"
+    result_backend = (
+        "rediscluster://cluster-node-1:6379;"
+        "rediscluster://cluster-node-2:6379;"
+        "rediscluster://cluster-node-3:6379/0"
+    )
+    imports = (
+        "superset.sql_lab",
+        "superset.tasks.scheduler",
+    )
+```
+
+A single startup node is sufficient — the cluster client discovers the
+remaining shards via `CLUSTER SLOTS`. Multiple nodes can be supplied by joining
+`rediscluster://` URLs with `;`, mirroring Celery's `SentinelBackend` syntax.
+
+The Celery *broker* (Kombu's Redis transport) does **not** support Redis Cluster
+because it issues blocking pop and pub/sub commands across multiple keys.
+Operators running Redis Cluster should pick one of:
+
+1. Pin all broker keys to a single shard with a hash-tagged prefix and point
+   `broker_url` at one cluster node:
+
+    ```python
+    broker_url = "redis://cluster-node-1:6379/0"
+    broker_transport_options = {"global_keyprefix": "{celery}"}
+    ```
+
+2. Use a non-clustered broker — Redis Sentinel (`sentinel://`) or RabbitMQ.
+
 To start a Celery worker to leverage the configuration, run the following command:
 
 ```bash

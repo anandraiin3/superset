@@ -24,6 +24,20 @@ assists people when migrating to a new version.
 
 ## Next
 
+### Redis Cluster support for the Celery result backend
+
+A new `rediscluster://` (and TLS variant `redisclusters://`) URL scheme is now
+recognised by Celery when running Superset, backed by
+`superset.tasks.celery_backends.redis_cluster.RedisClusterBackend`. This swaps
+Celery's default single-node `redis.Redis` client for `redis.cluster.RedisCluster`,
+so SQL Lab async queries and scheduled reports work against a Redis Cluster
+without `MOVED`/`CROSSSLOT` errors. See
+`docs/admin_docs/configuration/async-queries-celery.mdx` for the configuration
+recipe and broker-side guidance (Kombu's broker still requires single-node
+semantics, so Redis Cluster brokers should be paired with a hash-tagged
+`broker_transport_options = {"global_keyprefix": "{celery}"}` or use Redis
+Sentinel / RabbitMQ).
+
 ### Granular Export Controls
 
 A new feature flag `GRANULAR_EXPORT_CONTROLS` introduces three fine-grained permissions that replace the legacy `can_csv` permission:

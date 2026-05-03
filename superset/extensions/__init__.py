@@ -143,6 +143,12 @@ async_query_manager: AsyncQueryManager = LocalProxy(
     async_query_manager_factory.instance
 )
 cache_manager = CacheManager()
+
+# Register Superset-provided Celery result backends (e.g. ``rediscluster://``)
+# before the Celery app is constructed so backend lookups via URL scheme
+# succeed regardless of which module triggers initialisation.
+import superset.tasks.celery_backends  # noqa: E402,F401  pylint: disable=wrong-import-position,unused-import
+
 celery_app = celery.Celery()
 csrf = CSRFProtect()
 db = get_sqla_class()()
