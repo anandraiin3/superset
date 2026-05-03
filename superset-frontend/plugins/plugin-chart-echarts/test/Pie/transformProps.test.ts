@@ -86,6 +86,97 @@ describe('Pie transformProps', () => {
     );
   });
 
+  test('truncates long labels with an ellipsis to keep them readable', () => {
+    // Regression test for issue #21 — long metric/category names were being
+    // cut off at the chart canvas edge, leaving labels unreadable. Labels
+    // should be configured to truncate with an ellipsis so the full text
+    // remains accessible via the tooltip on hover.
+    const longLabelChartProps = new ChartProps({
+      formData: {
+        colorScheme: 'bnbColors',
+        datasource: '3__table',
+        granularity_sqla: 'ds',
+        metric: 'sum__num',
+        groupby: ['category'],
+        viz_type: 'pie',
+        showLegend: false,
+        labelsOutside: true,
+      } as SqlaFormData,
+      width: 334,
+      height: 383,
+      queriesData: [
+        {
+          data: [
+            {
+              category: 'A_metric_name_that_is_definitely_too_long_to_fit',
+              sum__num: 10,
+            },
+            {
+              category: 'Another_extremely_long_category_label_value',
+              sum__num: 20,
+            },
+          ],
+        },
+      ],
+      theme: supersetTheme,
+    });
+
+    const outerTransformed = transformProps(
+      longLabelChartProps as EchartsPieChartProps,
+    );
+    const outerSeries = (
+      outerTransformed.echartOptions.series as PieSeriesOption[]
+    )[0]!;
+    const outerLabel = outerSeries.label as Record<string, unknown>;
+
+    expect(outerLabel.overflow).toBe('truncate');
+    expect(outerLabel.ellipsis).toBe('...');
+    expect(typeof outerLabel.width).toBe('number');
+    // Label width must be positive and bounded so the rendered text never
+    // extends past the chart canvas edge.
+    expect(outerLabel.width as number).toBeGreaterThan(0);
+    expect(outerLabel.width as number).toBeLessThan(334);
+
+    // Labels positioned inside the slice should also truncate so they don't
+    // overflow narrow slices.
+    const innerLabelChartProps = new ChartProps({
+      formData: {
+        colorScheme: 'bnbColors',
+        datasource: '3__table',
+        granularity_sqla: 'ds',
+        metric: 'sum__num',
+        groupby: ['category'],
+        viz_type: 'pie',
+        showLegend: false,
+        labelsOutside: false,
+      } as SqlaFormData,
+      width: 334,
+      height: 383,
+      queriesData: [
+        {
+          data: [
+            {
+              category: 'A_metric_name_that_is_definitely_too_long_to_fit',
+              sum__num: 10,
+            },
+          ],
+        },
+      ],
+      theme: supersetTheme,
+    });
+
+    const innerTransformed = transformProps(
+      innerLabelChartProps as EchartsPieChartProps,
+    );
+    const innerSeries = (
+      innerTransformed.echartOptions.series as PieSeriesOption[]
+    )[0]!;
+    const innerLabel = innerSeries.label as Record<string, unknown>;
+
+    expect(innerLabel.overflow).toBe('truncate');
+    expect(innerLabel.ellipsis).toBe('...');
+  });
+
   test('falls back to scroll for plain legends with overlong labels', () => {
     const longLegendChartProps = new ChartProps({
       formData: {

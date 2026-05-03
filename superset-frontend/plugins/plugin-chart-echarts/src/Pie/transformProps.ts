@@ -404,6 +404,26 @@ export default function transformProps(
     effectiveLegendMargin,
   );
 
+  // Truncate long labels with an ellipsis so they remain readable inside the
+  // chart canvas. The full label is still surfaced through the tooltip on
+  // hover. For outer labels we cap the text width to the horizontal space
+  // available on either side of the pie; for inner labels ECharts truncates
+  // against the slice area automatically.
+  const effectiveWidth = Math.max(
+    0,
+    width - chartPadding.left - chartPadding.right,
+  );
+  const effectiveHeight = Math.max(
+    0,
+    height - chartPadding.top - chartPadding.bottom,
+  );
+  const pieRadiusPx =
+    ((outerRadius / 100) * Math.min(effectiveWidth, effectiveHeight)) / 2;
+  const outerLabelMaxWidth = Math.max(
+    40,
+    Math.floor((effectiveWidth - 2 * pieRadiusPx) / 2 - 10),
+  );
+
   const series: PieSeriesOption[] = [
     {
       type: 'pie',
@@ -421,10 +441,15 @@ export default function transformProps(
             position: 'outer',
             alignTo: 'none',
             bleedMargin: 5,
+            overflow: 'truncate',
+            ellipsis: '...',
+            width: outerLabelMaxWidth,
           }
         : {
             ...defaultLabel,
             position: 'inner',
+            overflow: 'truncate',
+            ellipsis: '...',
           },
       emphasis: {
         label: {
