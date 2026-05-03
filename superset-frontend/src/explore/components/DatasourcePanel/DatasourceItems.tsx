@@ -105,6 +105,37 @@ export const DatasourceItems = ({
     ),
   );
 
+  // Drop folder IDs that no longer exist (e.g. after a datasource change)
+  // and apply default-collapsed state for newly added folders. Without this,
+  // stale IDs in collapsedFolderIds can cause sibling sections (e.g. Columns)
+  // to render incorrectly when an unrelated section (e.g. Metrics) is
+  // collapsed. This is a legitimate prop-to-state sync since the user can
+  // toggle the state independently after this effect runs.
+  // eslint-disable-next-line react-you-might-not-need-an-effect/no-pass-data-to-parent, react-you-might-not-need-an-effect/no-derived-state
+  useEffect(() => {
+    const currentFolderIds = new Set(folders.map(folder => folder.id));
+    setCollapsedFolderIds(prevIds => {
+      const nextIds = new Set<string>();
+      prevIds.forEach(id => {
+        if (currentFolderIds.has(id)) {
+          nextIds.add(id);
+        }
+      });
+      folders.forEach(folder => {
+        if (folder.isCollapsed && !nextIds.has(folder.id)) {
+          nextIds.add(folder.id);
+        }
+      });
+      if (
+        nextIds.size === prevIds.size &&
+        Array.from(prevIds).every(id => nextIds.has(id))
+      ) {
+        return prevIds;
+      }
+      return nextIds;
+    });
+  }, [folders]);
+
   const { flattenedItems, folderMap } = useMemo(
     () => flattenFolderStructure(folders, collapsedFolderIds),
     [folders, collapsedFolderIds],

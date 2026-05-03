@@ -422,6 +422,83 @@ test('Collapse folders', () => {
   expect(screen.getByText(metrics[0].metric_name)).toBeInTheDocument();
 });
 
+// Regression test for issue #27 / apache/superset#37444:
+// collapsing the Metrics section must NOT also collapse the Columns
+// section. Each top-level section should toggle independently.
+test('Collapsing Metrics keeps Columns visible (default folders)', () => {
+  render(
+    <ExploreContainer>
+      <DatasourcePanel {...props} />
+      <DndMetricSelect {...metricProps} />
+    </ExploreContainer>,
+    {
+      useRedux: true,
+      useDnd: true,
+    },
+  );
+
+  expect(screen.getByText('Metrics')).toBeInTheDocument();
+  expect(screen.getByText('Columns')).toBeInTheDocument();
+  metrics.forEach(metric =>
+    expect(screen.getByText(metric.metric_name)).toBeInTheDocument(),
+  );
+  columns.forEach(col =>
+    expect(screen.getByText(col.column_name)).toBeInTheDocument(),
+  );
+
+  userEvent.click(screen.getByText('Metrics'));
+
+  // Metrics section is collapsed: header is still rendered but
+  // metric items are hidden.
+  expect(screen.getByText('Metrics')).toBeInTheDocument();
+  metrics.forEach(metric =>
+    expect(screen.queryByText(metric.metric_name)).not.toBeInTheDocument(),
+  );
+
+  // Columns section must remain fully visible (header + every column).
+  expect(screen.getByText('Columns')).toBeInTheDocument();
+  columns.forEach(col =>
+    expect(screen.getByText(col.column_name)).toBeInTheDocument(),
+  );
+
+  // Re-expanding Metrics should bring the metric items back without
+  // affecting the Columns section.
+  userEvent.click(screen.getByText('Metrics'));
+
+  expect(screen.getByText('Metrics')).toBeInTheDocument();
+  expect(screen.getByText('Columns')).toBeInTheDocument();
+  metrics.forEach(metric =>
+    expect(screen.getByText(metric.metric_name)).toBeInTheDocument(),
+  );
+  columns.forEach(col =>
+    expect(screen.getByText(col.column_name)).toBeInTheDocument(),
+  );
+});
+
+test('Collapsing Columns keeps Metrics visible (default folders)', () => {
+  render(
+    <ExploreContainer>
+      <DatasourcePanel {...props} />
+      <DndMetricSelect {...metricProps} />
+    </ExploreContainer>,
+    {
+      useRedux: true,
+      useDnd: true,
+    },
+  );
+
+  userEvent.click(screen.getByText('Columns'));
+
+  expect(screen.getByText('Metrics')).toBeInTheDocument();
+  expect(screen.getByText('Columns')).toBeInTheDocument();
+  metrics.forEach(metric =>
+    expect(screen.getByText(metric.metric_name)).toBeInTheDocument(),
+  );
+  columns.forEach(col =>
+    expect(screen.queryByText(col.column_name)).not.toBeInTheDocument(),
+  );
+});
+
 test('Default Metrics and Columns folders dont render when all metrics and columns are assigned to custom folders', () => {
   const datasourceWithFullFolders: IDatasource = {
     ...datasource,
