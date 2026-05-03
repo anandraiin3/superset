@@ -41,13 +41,17 @@ spec:
       {{- if .Values.init.podAnnotations }}
       annotations: {{- toYaml .Values.init.podAnnotations | nindent 8 }}
       {{- end }}
-      {{- if or .Values.extraLabels .Values.init.podLabels }}
+      {{- $istioDisableInject := dig "istio" "disableSidecarInjection" false .Values.init }}
+      {{- if or .Values.extraLabels .Values.init.podLabels $istioDisableInject }}
       labels:
         {{- if .Values.extraLabels }}
           {{- toYaml .Values.extraLabels | nindent 8 }}
         {{- end }}
         {{- if .Values.init.podLabels }}
           {{- toYaml .Values.init.podLabels | nindent 8 }}
+        {{- end }}
+        {{- if $istioDisableInject }}
+        sidecar.istio.io/inject: "false"
         {{- end }}
       {{- end }}
     spec:
