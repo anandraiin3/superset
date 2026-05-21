@@ -154,6 +154,11 @@ const Styles = styled.div<{ height: number; width?: number }>`
     justify-content: center;
 
     height: ${p => p.height}px;
+    /* Clip chart content to its assigned dimensions so visualizations
+       (e.g. tables with many rows) cannot overflow into adjacent dashboard
+       cells. Tooltips and popovers are rendered via portals to document.body
+       and are therefore unaffected by this clipping. */
+    overflow: hidden;
 
     .pivot_table tbody tr {
       font-feature-settings: 'tnum' 1;
