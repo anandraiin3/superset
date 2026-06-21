@@ -152,3 +152,63 @@ def test_time_grain_validation_with_config_addons(app_context: None) -> None:
     }
     result = schema.load(custom_data)
     assert result["time_grain"] == "PT10M"
+
+
+def _make_chart_stub() -> object:
+    """Build a lightweight stub chart usable by ``ChartInfoSchema``."""
+
+    class _ChartStub:
+        id = 5
+        slice_name = "Sales"
+        viz_type = "bar"
+        description = "Quarterly sales"
+        datasource_id = 1
+        datasource_type = "table"
+
+        @staticmethod
+        def datasource_name_text() -> str:
+            return "public.sales"
+
+    return _ChartStub()
+
+
+def test_chart_info_schema_full_user_dump(app_context: None, mocker) -> None:
+    """
+    ChartInfoSchema dumps full metadata for non-guest users.
+    """
+    from superset.charts.schemas import ChartInfoSchema
+
+    mocker.patch(
+        "superset.security_manager.is_guest_user",
+        return_value=False,
+    )
+
+    serialized = ChartInfoSchema().dump(_make_chart_stub())
+    assert serialized == {
+        "id": 5,
+        "slice_name": "Sales",
+        "viz_type": "bar",
+        "description": "Quarterly sales",
+        "datasource_id": 1,
+        "datasource_type": "table",
+        "datasource_name_text": "public.sales",
+    }
+
+
+def test_chart_info_schema_guest_user_dump(app_context: None, mocker) -> None:
+    """
+    ChartInfoSchema strips datasource fields for guest users.
+    """
+    from superset.charts.schemas import ChartInfoSchema
+
+    mocker.patch(
+        "superset.security_manager.is_guest_user",
+        return_value=True,
+    )
+
+    serialized = ChartInfoSchema().dump(_make_chart_stub())
+    assert serialized == {
+        "id": 5,
+        "slice_name": "Sales",
+        "viz_type": "bar",
+    }

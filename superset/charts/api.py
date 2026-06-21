@@ -46,8 +46,10 @@ from superset.charts.schemas import (
     CHART_SCHEMAS,
     ChartCacheWarmUpRequestSchema,
     ChartGetResponseSchema,
+    ChartInfoSchema,
     ChartPostSchema,
     ChartPutSchema,
+    get_chart_info_schema,
     get_delete_ids_schema,
     get_export_ids_schema,
     get_fav_star_ids_schema,
@@ -80,6 +82,7 @@ from superset.commands.importers.exceptions import (
 from superset.commands.importers.v1.utils import get_contents_from_bundle
 from superset.constants import MODEL_API_RW_METHOD_PERMISSION_MAP, RouteMethod
 from superset.daos.chart import ChartDAO
+from superset.daos.dashboard import DashboardDAO
 from superset.exceptions import ScreenshotImageNotAvailableException
 from superset.extensions import event_logger, security_manager
 from superset.models.slice import Slice
@@ -130,6 +133,7 @@ class ChartRestApi(BaseSupersetModelRestApi):
         "screenshot",
         "cache_screenshot",
         "warm_up_cache",
+        "get_chart_info",
     }
     class_permission_name = "Chart"
     method_permission_name = MODEL_API_RW_METHOD_PERMISSION_MAP
@@ -1199,3 +1203,114 @@ class ChartRestApi(BaseSupersetModelRestApi):
         )
         command.run()
         return self.response(200, message="OK")
+
+    @expose("/<int:pk>/info/", methods=("GET",))
+    @protect()
+    @parse_rison(get_chart_info_schema)
+    @safe
+    @statsd_metrics
+    @event_logger.log_this_with_context(
+        action=lambda self, *args, **kwargs: (
+            f"{self.__class__.__name__}.get_chart_info"
+        ),
+        log_to_statsd=False,
+    )
+    def get_chart_info(self, pk: int, **kwargs: Any) -> Response:
+        """Get minimal chart info, including for guest/embedded users.
+        ---
+        get:
+          summary: Get minimal chart info
+          description: >-
+            Returns minimal chart metadata. When ``dashboard_id`` is provided
+            and the requesting user lacks direct chart access, the endpoint
+            falls back to verifying access via the parent dashboard, allowing
+            embedded/guest users and DASHBOARD_RBAC users to retrieve chart
+            metadata for charts that belong to a dashboard they can access.
+          parameters:
+          - in: path
+            schema:
+              type: integer
+            name: pk
+            description: The chart ID
+          - in: query
+            name: q
+            content:
+              application/json:
+                schema:
+                  type: object
+                  properties:
+                    dashboard_id:
+                      type: integer
+                      description: >-
+                        Optional ID of the parent dashboard. Used as a fallback
+                        access check for embedded/RBAC users that do not have
+                        direct access to the chart.
+          responses:
+            200:
+              description: Chart info
+              content:
+                application/json:
+                  schema:
+                    type: object
+                    properties:
+                      result:
+                        $ref: '#/components/schemas/ChartInfoSchema'
+            401:
+              $ref: '#/components/responses/401'
+            403:
+              $ref: '#/components/responses/403'
+            404:
+              $ref: '#/components/responses/404'
+            422:
+              $ref: '#/components/responses/422'
+            500:
+              $ref: '#/components/responses/500'
+        """
+        dashboard_id = kwargs["rison"].get("dashboard_id")
+        chart_info_select_columns = [
+            "id",
+            "slice_name",
+            "viz_type",
+            "description",
+            "datasource_id",
+            "datasource_type",
+        ]
+        chart_schema = ChartInfoSchema()
+
+        # First try with regular access (applies _base_filters / ChartFilter)
+        chart = self.datamodel.get(
+            pk,
+            self._base_filters,
+            chart_info_select_columns,
+            self.show_outer_default_load,
+        )
+        if chart:
+            return self.response(200, result=chart_schema.dump(chart))
+
+        # Embedded/guest users must pass a dashboard_id for the fallback check
+        if not dashboard_id and security_manager.is_guest_user():
+            return self.response_403()
+        # Other users without direct access also need a dashboard_id to fall back
+        if not dashboard_id:
+            return self.response_404()
+
+        # Lazy load the dashboard and chart for RBAC/embedded access check
+        dashboard = DashboardDAO.find_by_id(dashboard_id, skip_base_filter=True)
+        chart_ = ChartDAO.find_by_id(pk, skip_base_filter=True)
+        if not (dashboard and chart_):
+            return self.response_404()
+        if not security_manager.can_access_chart_via_dashboard_access(
+            chart_,
+            dashboard,
+        ):
+            return self.response_403()
+
+        # Reload skipping base filters so the API serializer can access columns
+        # without re-triggering the dataset access check.
+        chart = self.datamodel.get(
+            pk,
+            None,
+            chart_info_select_columns,
+            self.show_outer_default_load,
+        )
+        return self.response(200, result=chart_schema.dump(chart))

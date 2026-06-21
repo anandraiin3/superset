@@ -22,7 +22,7 @@ from typing import Any, TYPE_CHECKING
 
 from flask import current_app
 from flask_babel import gettext as _
-from marshmallow import EXCLUDE, fields, post_load, Schema, validate
+from marshmallow import EXCLUDE, fields, post_dump, post_load, Schema, validate
 from marshmallow.validate import Length, Range
 from marshmallow_union import Union
 
@@ -86,6 +86,13 @@ screenshot_query_schema = {
 get_export_ids_schema = {"type": "array", "items": {"type": "integer"}}
 
 get_fav_star_ids_schema = {"type": "array", "items": {"type": "integer"}}
+
+get_chart_info_schema = {
+    "type": "object",
+    "properties": {
+        "dashboard_id": {"type": "integer"},
+    },
+}
 
 #
 # Column schema descriptions
@@ -1751,6 +1758,46 @@ class ChartGetResponseSchema(Schema):
     datasource_uuid = fields.UUID(attribute="table.uuid")
 
 
+class ChartInfoSchema(Schema):
+    """
+    Minimal chart metadata exposed via the ``/api/v1/chart/<id>/info/`` endpoint.
+
+    The endpoint is designed to be safe for embedded/guest users that have
+    access to a parent dashboard but no direct chart RBAC permissions; for
+    those users the response is restricted to non-sensitive identifying
+    fields.
+    """
+
+    id = fields.Int(metadata={"description": id_description})
+    slice_name = fields.String(metadata={"description": slice_name_description})
+    viz_type = fields.String(metadata={"description": viz_type_description})
+    description = fields.String()
+    datasource_id = fields.Int()
+    datasource_type = fields.String()
+    datasource_name_text = fields.Function(lambda obj: obj.datasource_name_text())
+
+    # pylint: disable=unused-argument
+    @post_dump
+    def post_dump(self, serialized: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        """
+        Restrict the response payload for guest (embedded) users to only the
+        minimal fields they need to render embedded chart context, omitting
+        datasource identifiers that may leak metadata about the underlying
+        warehouse object.
+        """
+        # Imported lazily to avoid a circular import between the schema module
+        # and the security manager.
+        from superset import security_manager  # pylint: disable=import-outside-toplevel
+
+        if security_manager.is_guest_user():
+            return {
+                key: serialized[key]
+                for key in ("id", "slice_name", "viz_type")
+                if key in serialized
+            }
+        return serialized
+
+
 CHART_SCHEMAS = (
     ChartCacheWarmUpRequestSchema,
     ChartCacheWarmUpResponseSchema,
@@ -1776,6 +1823,7 @@ CHART_SCHEMAS = (
     ChartEntityResponseSchema,
     ChartGetDatasourceResponseSchema,
     ChartGetResponseSchema,
+    ChartInfoSchema,
     ChartCacheScreenshotResponseSchema,
     GetFavStarIdsSchema,
 )
