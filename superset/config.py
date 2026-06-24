@@ -1370,6 +1370,33 @@ CELERY_BEAT_SCHEDULER_EXPIRES = timedelta(weeks=1)
 # Default celery config is to use SQLA as a broker, in a production setting
 # you'll want to use a proper broker as specified here:
 # https://docs.celeryq.dev/en/stable/getting-started/backends-and-brokers/index.html
+#
+# ----------------------------------------------------------------------
+# Redis Cluster note
+# ----------------------------------------------------------------------
+# Celery's *result backend* can talk to a Redis Cluster via the
+# ``rediscluster://`` (or ``redisclusters://`` for TLS) URL scheme provided by
+# Superset. The cluster client is registered automatically, so the
+# following minimal configuration works for SQL Lab async queries and
+# scheduled reports:
+#
+#     class CeleryConfig:
+#         broker_url = "redis://broker-host:6379/0"
+#         result_backend = (
+#             "rediscluster://cluster-node-1:6379;"
+#             "rediscluster://cluster-node-2:6379;"
+#             "rediscluster://cluster-node-3:6379/0"
+#         )
+#
+# Celery's broker (Kombu's Redis transport) does NOT support Redis
+# Cluster directly because it issues commands such as ``BRPOP``/pub-sub
+# across multiple keys. Operators running Redis Cluster have two
+# supported options for the broker:
+#   1. Point ``broker_url`` at a single Redis Cluster node and pin all
+#      broker keys to a single shard via a hash-tagged prefix:
+#          broker_transport_options = {"global_keyprefix": "{celery}"}
+#   2. Use a non-clustered broker: Redis Sentinel (``sentinel://``) or
+#      RabbitMQ.
 
 
 class CeleryConfig:  # pylint: disable=too-few-public-methods
